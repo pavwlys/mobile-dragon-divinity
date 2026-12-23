@@ -1,0 +1,23 @@
+units("m")
+
+# Player warrior
+torso = box(0.5, 0.3, 0.8) | move(0,0,0.6) | mat("armor", color=(0.2,0.3,0.5), metallic=0.8, roughness=0.3)
+head = sphere(0.25) | move(0,0,1.2) | mat("skin", color=(0.9,0.7,0.5))
+left_arm = cyl(0.08, 0.6) | move(-0.4,0,0.7) | mat("armor")
+right_arm = cyl(0.08, 0.6) | move(0.4,0,0.7) | mat("armor")
+left_leg = cyl(0.1, 0.7) | move(-0.15,0,0.0) | mat("armor")
+right_leg = cyl(0.1, 0.7) | move(0.15,0,0.0) | mat("armor")
+sword = box(0.05, 0.05, 0.8) | move(0.5,0,0.8) | mat("metal", color=(0.7,0.7,0.8), metallic=1)
+
+player = torso | union(head) | union(left_arm) | union(right_arm) | union(left_leg) | union(right_leg) | union(sword)
+
+# Enemy skeleton-ish
+etorso = box(0.4, 0.25, 0.7) | move(0,0,0.5) | mat("bone", color=(0.9,0.85,0.7))
+ehead = sphere(0.2) | move(0,0,1.0) | mat("bone")
+enemy = etorso | union(ehead)
+
+# Ground tile
+ground = box(20, 20, 0.2) | move(0,0,-0.1) | mat("stone", color=(0.4,0.4,0.35), roughness=0.9)
+
+# Oil barrel
+barrel = cyl(0.4, 0.8) | mat("wood", color=(0.5,0.3,0.1))
