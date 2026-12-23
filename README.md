@@ -1,20 +1,37 @@
 # Veilborn — полноценная мобильная RPG
 
-Смесь Dragon Age + Divinity: Original Sin 2 на Three.js.
+Смесь механик Dragon Age и Divinity: Original Sin 2 на Three.js. Оптимизировано под телефон.
 
-## Запуск на телефоне
+## Запуск сразу на телефоне (GitHub Pages)
 
-1. Включите GitHub Pages: Settings → Pages → Source: Deploy from a branch → main / root.
-2. Откройте https://pavwlys.github.io/mobile-dragon-divinity/
+1. Зайди в репозиторий → **Settings** → **Pages**.
+2. Source: **Deploy from a branch**.
+3. Branch: **main**, folder: **/ (root)**.
+4. Save.
+5. Через 1–2 минуты открой на телефоне:
+   **https://pavwlys.github.io/mobile-dragon-divinity/**
 
-Или локально: `npx serve .`
+Игра работает сразу (процедурные модели). Для красивых Sculta-моделей — см. ниже.
 
-## Что есть
-- Уровни, опыт, золото
-- Инвентарь и квесты
+## Что уже есть (полноценная RPG, а не кликер)
+- Уровни и опыт
+- Инвентарь
+- Квесты (убей N врагов)
 - Диалоги с NPC
-- Навыки: удар, огонь (поверхность), лечение
-- Physical / Magic Armor
-- Мобильное управление
+- Скиллы: удар, огонь (создаёт горящую поверхность), лечение
+- Physical / Magic Armor (как в Divinity)
+- Золото
+- Мобильный джойстик + кнопки скиллов
+- Простой открытый мир с деревьями и NPC
 
-Модели генерируются скриптом generate-models.sculta через Sculta-Pipe.
+## Модели Sculta-Pipe
+Файл `generate-models.sculta` содержит скрипт. Сгенерируй:
+```bash
+npx -y sculta-3d eval --strict --scene --out models.glb generate-models.sculta
+```
+Положи `models.glb` в корень репозитория и закоммить. Игра автоматически подхватит его.
+
+## Дальше
+Могу добавить: больше квестов, инвентарь с экипировкой, больше поверхностей (масло, вода, электричество), компаньонов, лут, лучшие модели, анимации, карту мира и т.д.
+
+Пиши, что добавить в следующую итерацию.
