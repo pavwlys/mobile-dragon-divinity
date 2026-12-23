@@ -1,1 +1,441 @@
-PLACEHOLDER_TOO_LONG
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1">
+<title>Veilborn — RPG</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { overflow: hidden; background: #0a0a12; font-family: system-ui, -apple-system, sans-serif; touch-action: none; color: #eee; }
+#ui { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+#top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; pointer-events: none; }
+.panel { background: rgba(10,10,20,0.75); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; padding: 8px 12px; font-size: 13px; pointer-events: auto; }
+#stats { min-width: 160px; }
+.bar { height: 8px; background: #222; border-radius: 4px; overflow: hidden; margin: 3px 0; }
+.bar > div { height: 100%; transition: width .2s; }
+#hpBar { background: linear-gradient(90deg,#c33,#3c3); }
+#xpBar { background: #48f; }
+#bottom { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+#joystick { width: 120px; height: 120px; background: rgba(255,255,255,0.18); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; position: relative; pointer-events: auto; }
+#stick { width: 50px; height: 50px; background: rgba(255,255,255,0.75); border-radius: 50%; position: absolute; left: 35px; top: 35px; }
+#skills { display: flex; gap: 10px; pointer-events: auto; }
+.skill { width: 68px; height: 68px; border-radius: 12px; border: none; background: rgba(40,40,70,0.85); color: #fff; font-size: 12px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.skill.active { outline: 2px solid #6cf; }
+#inventoryBtn, #questBtn { position: absolute; top: 8px; right: 8px; pointer-events: auto; }
+#modal { display: none; position: absolute; inset: 20px; background: rgba(10,10,25,0.95); border-radius: 16px; padding: 16px; pointer-events: auto; overflow: auto; z-index: 20; }
+#dialogue { display: none; position: absolute; bottom: 100px; left: 20px; right: 20px; background: rgba(0,0,0,0.85); border-radius: 12px; padding: 16px; pointer-events: auto; z-index: 15; }
+button.small { padding: 6px 12px; border-radius: 6px; border: none; background: #335; color: #fff; margin: 4px; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="top">
+    <div class="panel" id="stats">
+      <div>Ур. <span id="lvl">1</span>  XP <span id="xp">0</span>/<span id="xpNext">100</span></div>
+      <div class="bar"><div id="xpBar" style="width:0%"></div></div>
+      <div>HP <span id="hp">120</span>  P:<span id="pArm">40</span> M:<span id="mArm">20</span></div>
+      <div class="bar"><div id="hpBar" style="width:100%"></div></div>
+      <div>Золото: <span id="gold">0</span></div>
+    </div>
+    <div>
+      <button class="small" id="inventoryBtn">Инвентарь</button>
+      <button class="small" id="questBtn">Квесты</button>
+    </div>
+  </div>
+  <div id="bottom">
+    <div id="joystick"><div id="stick"></div></div>
+    <div id="skills">
+      <button class="skill" data-skill="melee">Удар</button>
+      <button class="skill" data-skill="fire">Огонь</button>
+      <button class="skill" data-skill="heal">Лечение</button>
+    </div>
+  </div>
+</div>
+<div id="dialogue">
+  <div id="dlgText"></div>
+  <div id="dlgOptions"></div>
+</div>
+<div id="modal"></div>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.169.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.169.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const state = {
+  lvl: 1, xp: 0, xpNext: 100, hp: 120, maxHp: 120,
+  pArmor: 40, mArmor: 20, gold: 25,
+  skills: { melee: { cd: 0, max: 0.8 }, fire: { cd: 0, max: 4 }, heal: { cd: 0, max: 8 } },
+  inventory: [
+    { name: "Зелье лечения", type: "potion", heal: 40, count: 2 },
+    { name: "Меч новичка", type: "weapon", dmg: 18, equipped: true }
+  ],
+  quests: [
+    { id: 1, title: "Очистить окраину", desc: "Убей 5 скелетов", progress: 0, target: 5, reward: { xp: 80, gold: 30 }, done: false }
+  ],
+  inDialogue: false
+};
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a2040);
+scene.fog = new THREE.Fog(0x1a2040, 18, 55);
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0x334466, 0.7));
+const sun = new THREE.DirectionalLight(0xfff5e0, 1.3);
+sun.position.set(12, 18, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: 0x2d4a2d, roughness: 0.95 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+let player;
+const enemies = [];
+const npcs = [];
+const fires = [];
+
+function createChar(color, isPlayer = false) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.2, 0.3), new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2 }));
+  body.position.y = 0.6;
+  body.castShadow = true;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22), new THREE.MeshStandardMaterial({ color: 0xf0c8a0 }));
+  head.position.y = 1.35;
+  head.castShadow = true;
+  g.add(body, head);
+  if (isPlayer) {
+    const sword = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.9), new THREE.MeshStandardMaterial({ color: 0xaaaaee, metalness: 0.9 }));
+    sword.position.set(0.4, 0.8, 0);
+    g.add(sword);
+  }
+  return g;
+}
+
+function spawnEnemy(x, z) {
+  const e = createChar(0xddcc99);
+  e.position.set(x, 0, z);
+  e.userData = { hp: 45, maxHp: 45, pArmor: 15, mArmor: 8, speed: 1.4, cd: 0, type: "skeleton" };
+  scene.add(e);
+  enemies.push(e);
+}
+
+function spawnNPC(x, z, name, dialogues) {
+  const n = createChar(0x6688cc);
+  n.position.set(x, 0, z);
+  n.userData = { name, dialogues, interacted: false };
+  scene.add(n);
+  npcs.push(n);
+}
+
+player = createChar(0x3366bb, true);
+player.position.set(0, 0, 0);
+scene.add(player);
+
+for (let i = 0; i < 6; i++) {
+  spawnEnemy((Math.random()-0.5)*20, -8 - Math.random()*12);
+}
+spawnNPC(4, 3, "Стражник", [
+  { text: "Привет, путник. На окраине появились скелеты. Помоги нам.", options: [{ t: "Я помогу", next: 1 }, { t: "Позже", next: -1 }] },
+  { text: "Спасибо! Убей 5 скелетов и возвращайся.", options: [{ t: "Понял", next: -1 }] }
+]);
+
+for (let i = 0; i < 8; i++) {
+  const tree = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.8), new THREE.MeshStandardMaterial({ color: 0x4a3010 }));
+  trunk.position.y = 0.9;
+  const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.8), new THREE.MeshStandardMaterial({ color: 0x226622 }));
+  leaves.position.y = 2.1;
+  tree.add(trunk, leaves);
+  tree.position.set((Math.random()-0.5)*30, 0, (Math.random()-0.5)*30);
+  scene.add(tree);
+}
+
+const loader = new GLTFLoader();
+loader.load('models.glb', gltf => {
+  gltf.scene.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+  const p = gltf.scene.getObjectByName('player');
+  const en = gltf.scene.getObjectByName('enemy');
+  const hs = gltf.scene.getObjectByName('house');
+  if (p) {
+    scene.remove(player);
+    player = p;
+    player.position.set(0,0,0);
+    scene.add(player);
+  }
+  if (en) {
+    enemies.forEach(e => scene.remove(e));
+    enemies.length = 0;
+    for (let i = 0; i < 6; i++) {
+      const e = en.clone();
+      e.position.set((Math.random()-0.5)*20, 0, -8 - Math.random()*12);
+      e.userData = { hp: 45, maxHp: 45, pArmor: 15, mArmor: 8, speed: 1.4, cd: 0, type: "skeleton" };
+      scene.add(e);
+      enemies.push(e);
+    }
+  }
+  if (hs) {
+    const house = hs.clone();
+    house.position.set(-6, 0, 5);
+    scene.add(house);
+  }
+  console.log("Sculta models loaded");
+}, undefined, () => console.log("Using procedural models"));
+
+let move = new THREE.Vector2();
+const joy = document.getElementById('joystick');
+const stick = document.getElementById('stick');
+let joyActive = false, joyCenter = {};
+
+joy.addEventListener('pointerdown', e => {
+  joyActive = true;
+  const r = joy.getBoundingClientRect();
+  joyCenter = { x: r.left + r.width/2, y: r.top + r.height/2 };
+  updateJoy(e);
+  e.preventDefault();
+});
+window.addEventListener('pointermove', e => { if (joyActive) { updateJoy(e); e.preventDefault(); } });
+window.addEventListener('pointerup', () => {
+  joyActive = false;
+  move.set(0,0);
+  stick.style.transform = 'translate(0,0)';
+});
+function updateJoy(e) {
+  let dx = e.clientX - joyCenter.x, dy = e.clientY - joyCenter.y;
+  const d = Math.min(Math.hypot(dx, dy), 45);
+  const a = Math.atan2(dy, dx);
+  stick.style.transform = `translate(${Math.cos(a)*d}px,${Math.sin(a)*d}px)`;
+  move.set(Math.cos(a) * d/45, Math.sin(a) * d/45);
+}
+
+document.querySelectorAll('.skill').forEach(btn => {
+  btn.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    useSkill(btn.dataset.skill);
+  });
+});
+
+const keys = {};
+addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+function useSkill(name) {
+  if (state.inDialogue || state.skills[name].cd > 0) return;
+  state.skills[name].cd = state.skills[name].max;
+  if (name === 'melee') meleeAttack();
+  if (name === 'fire') fireSkill();
+  if (name === 'heal') healSkill();
+}
+
+function meleeAttack() {
+  enemies.forEach(e => {
+    if (player.position.distanceTo(e.position) < 2.4) {
+      let dmg = 22;
+      if (e.userData.pArmor > 0) {
+        const a = Math.min(dmg, e.userData.pArmor);
+        e.userData.pArmor -= a;
+        dmg -= a;
+      }
+      e.userData.hp -= dmg;
+      if (e.userData.hp <= 0) killEnemy(e);
+    }
+  });
+}
+
+function fireSkill() {
+  const fire = new THREE.Mesh(
+    new THREE.CircleGeometry(1.8, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.7 })
+  );
+  fire.rotation.x = -Math.PI/2;
+  fire.position.copy(player.position).setY(0.02);
+  const dir = new THREE.Vector3(move.x, 0, -move.y);
+  if (dir.length() < 0.2) dir.set(0,0,-1);
+  fire.position.add(dir.normalize().multiplyScalar(2.5));
+  scene.add(fire);
+  fires.push({ mesh: fire, life: 6, dps: 14 });
+}
+
+function healSkill() {
+  state.hp = Math.min(state.maxHp, state.hp + 35);
+  updateUI();
+}
+
+function killEnemy(e) {
+  scene.remove(e);
+  const idx = enemies.indexOf(e);
+  if (idx > -1) enemies.splice(idx, 1);
+  state.xp += 18;
+  state.gold += 8;
+  const q = state.quests.find(q => q.id === 1 && !q.done);
+  if (q) {
+    q.progress++;
+    if (q.progress >= q.target) {
+      q.done = true;
+      state.xp += q.reward.xp;
+      state.gold += q.reward.gold;
+      alert("Квест выполнен! +" + q.reward.xp + " XP, +" + q.reward.gold + " золота");
+    }
+  }
+  checkLevel();
+  updateUI();
+}
+
+function checkLevel() {
+  while (state.xp >= state.xpNext) {
+    state.xp -= state.xpNext;
+    state.lvl++;
+    state.xpNext = Math.floor(state.xpNext * 1.4);
+    state.maxHp += 15;
+    state.hp = state.maxHp;
+    state.pArmor += 5;
+    alert("Уровень " + state.lvl + "!");
+  }
+}
+
+function updateUI() {
+  document.getElementById('lvl').textContent = state.lvl;
+  document.getElementById('xp').textContent = state.xp;
+  document.getElementById('xpNext').textContent = state.xpNext;
+  document.getElementById('xpBar').style.width = (state.xp / state.xpNext * 100) + '%';
+  document.getElementById('hp').textContent = Math.floor(state.hp);
+  document.getElementById('pArm').textContent = Math.floor(state.pArmor);
+  document.getElementById('mArm').textContent = Math.floor(state.mArmor);
+  document.getElementById('hpBar').style.width = (state.hp / state.maxHp * 100) + '%';
+  document.getElementById('gold').textContent = state.gold;
+}
+
+document.getElementById('inventoryBtn').onclick = () => showModal('Инвентарь', state.inventory.map(i => `<div>${i.name} ${i.count ? 'x'+i.count : ''} ${i.equipped ? '(экип.)' : ''}</div>`).join('') + '<button class="small" onclick="closeModal()">Закрыть</button>');
+document.getElementById('questBtn').onclick = () => showModal('Квесты', state.quests.map(q => `<div><b>${q.title}</b><br>${q.desc}<br>Прогресс: ${q.progress}/${q.target} ${q.done ? '✓' : ''}</div>`).join('') + '<button class="small" onclick="closeModal()">Закрыть</button>');
+
+window.closeModal = () => { document.getElementById('modal').style.display = 'none'; state.inDialogue = false; };
+function showModal(title, html) {
+  document.getElementById('modal').innerHTML = `<h3>${title}</h3>${html}`;
+  document.getElementById('modal').style.display = 'block';
+  state.inDialogue = true;
+}
+
+function startDialogue(npc) {
+  state.inDialogue = true;
+  const dlg = document.getElementById('dialogue');
+  dlg.style.display = 'block';
+  function show(i) {
+    if (i < 0) { dlg.style.display = 'none'; state.inDialogue = false; return; }
+    const d = npc.userData.dialogues[i];
+    document.getElementById('dlgText').textContent = d.text;
+    document.getElementById('dlgOptions').innerHTML = d.options.map((o) => `<button class="small" data-next="${o.next}">${o.t}</button>`).join('');
+    document.getElementById('dlgOptions').querySelectorAll('button').forEach(b => {
+      b.onclick = () => show(+b.dataset.next);
+    });
+  }
+  show(0);
+}
+
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.04);
+
+  for (const s in state.skills) if (state.skills[s].cd > 0) state.skills[s].cd -= dt;
+
+  if (!state.inDialogue) {
+    let x = move.x, z = -move.y;
+    if (keys.w || keys.arrowup) z -= 1;
+    if (keys.s || keys.arrowdown) z += 1;
+    if (keys.a || keys.arrowleft) x -= 1;
+    if (keys.d || keys.arrowright) x += 1;
+    if (Math.hypot(x, z) > 0.1 && player) {
+      const l = Math.hypot(x, z);
+      x /= l; z /= l;
+      player.position.x += x * 4.2 * dt;
+      player.position.z += z * 4.2 * dt;
+      player.rotation.y = Math.atan2(x, z);
+    }
+  }
+
+  if (player) {
+    const target = new THREE.Vector3(player.position.x, 6.5, player.position.z + 9);
+    camera.position.lerp(target, 0.1);
+    camera.lookAt(player.position.x, 1, player.position.z);
+  }
+
+  enemies.forEach(e => {
+    if (!player || state.inDialogue) return;
+    const dir = new THREE.Vector3().subVectors(player.position, e.position);
+    const dist = dir.length();
+    if (dist > 1.8) {
+      e.position.add(dir.normalize().multiplyScalar(e.userData.speed * dt));
+      e.rotation.y = Math.atan2(dir.x, dir.z);
+    } else if ((e.userData.cd -= dt) <= 0) {
+      let dmg = 14;
+      if (state.pArmor > 0) {
+        const a = Math.min(dmg, state.pArmor);
+        state.pArmor -= a;
+        dmg -= a;
+      }
+      state.hp -= dmg;
+      e.userData.cd = 1.4;
+      updateUI();
+      if (state.hp <= 0) {
+        alert("Вы пали. Перезагрузите страницу.");
+        state.hp = state.maxHp;
+        player.position.set(0,0,0);
+      }
+    }
+  });
+
+  for (let i = fires.length - 1; i >= 0; i--) {
+    const f = fires[i];
+    f.life -= dt;
+    enemies.forEach(e => {
+      if (e.position.distanceTo(f.mesh.position) < 1.8) {
+        let dmg = f.dps * dt;
+        if (e.userData.mArmor > 0) {
+          const a = Math.min(dmg, e.userData.mArmor);
+          e.userData.mArmor -= a;
+          dmg -= a;
+        }
+        e.userData.hp -= dmg;
+        if (e.userData.hp <= 0) killEnemy(e);
+      }
+    });
+    if (f.life <= 0) {
+      scene.remove(f.mesh);
+      fires.splice(i, 1);
+    }
+  }
+
+  if (!state.inDialogue) {
+    npcs.forEach(n => {
+      if (player.position.distanceTo(n.position) < 2.2 && keys.e) {
+        startDialogue(n);
+      }
+    });
+  }
+
+  renderer.render(scene, camera);
+}
+loop();
+updateUI();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
